@@ -11,3 +11,8 @@
 export interface EmailSender {
   sendVerificationCode(to: { name: string; email: string }, code: string): Promise<void>;
 }
+
+export interface EmailSender {
+  sendVerificationCode(to: { name: string; email: string }, code: string): Promise<void>;
+  sendLoginCode(to: { name: string; email: string }, code: string): Promise<void>;
+}

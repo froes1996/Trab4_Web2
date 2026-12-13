@@ -1,8 +1,3 @@
-/**
- * HEXAGONAL: erros de domínio. São classes comuns de JavaScript — nada de
- * status HTTP aqui. Quem decide que `EmailAlreadyRegisteredError` vira
- * 409 é o adaptador HTTP (`adapters/http/errorHandler.ts`).
- */
 export class InvalidUserDataError extends Error {}
 
 export class EmailAlreadyRegisteredError extends Error {
@@ -26,5 +21,29 @@ export class InvalidVerificationCodeError extends Error {
 export class UserAlreadyVerifiedError extends Error {
   constructor() {
     super('Usuário já verificado');
+  }
+}
+
+export class InvalidCredentialsError extends Error {
+  constructor() {
+    super('E-mail ou senha inválidos');
+  }
+}
+
+export class InvalidOrExpiredChallengeError extends Error {
+  constructor() {
+    super('Desafio inválido, expirado ou já utilizado');
+  }
+}
+
+export class TooManyCodeAttemptsError extends Error {
+  constructor() {
+    super('Número máximo de tentativas excedido. Solicite um novo código.');
+  }
+}
+
+export class UnauthorizedSessionError extends Error {
+  constructor() {
+    super('Sessão inválida ou expirada');
   }
 }

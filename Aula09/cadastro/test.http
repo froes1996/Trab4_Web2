@@ -1,80 +1,128 @@
 @base = http://localhost:3009
 
-### 1. Cadastrar (o código aparece no console ou chega por e-mail)
+# Cole aqui os valores retornados durante o teste ao vivo:
+@challengeId = COLE_O_CHALLENGE_ID_AQUI
+@token = COLE_O_TOKEN_AQUI
+
+### ============================================================================
+### FLUXO COMPLETO DO TRABALHO IV (Cadastro -> Verificação -> Login 2FA -> /me)
+### ============================================================================
+
+### 1. Cadastrar usuário com senha (o código aparece no console da API)
 POST {{base}}/users
 Content-Type: application/json
 
-{ "name": "Fernando", "email": "vinicius.machado@riogrande.ifrs.edu.br" }
+{
+  "name": "Jefferson Machado Froes Junior",
+  "email": "jefferson.junior@riogrande.ifrs.edu.br",
+  "password": "Password123"
+}
 
-### 2. Listar usuários (verified: false)
-GET {{base}}/users
-
-### 3. Verificar — troque pelo código recebido
+### 2. Verificar cadastro — troque pelo código de 6 dígitos exibido no console
 POST {{base}}/users/verify
 Content-Type: application/json
 
-{ "email": "vinicius.machado@riogrande.ifrs.edu.br", "code": "856323" }
+{
+  "email": "jefferson.junior@riogrande.ifrs.edu.br",
+  "code": "COLE_O_CODIGO_VERIFICACAO_AQUI"
+}
 
-### Erro: e-mail duplicado (409)
+### 3. Login Etapa 1 — valida senha e grava desafio 2FA no Redis (TTL 60s)
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "jefferson.junior@riogrande.ifrs.edu.br",
+  "password": "Password123"
+}
+
+### 4. Login Etapa 2 — consome desafio atomicamente (GETDEL) e cria sessão (TTL 30m)
+POST {{base}}/auth/2fa/verify
+Content-Type: application/json
+
+{
+  "challengeId": "{{challengeId}}",
+  "code": "COLE_O_CODIGO_2FA_AQUI"
+}
+
+### 5. Rota protegida GET /me (Query lendo a sessão no Redis)
+GET {{base}}/me
+Authorization: Bearer {{token}}
+
+### 6. Histórico de tentativas CQRS (Query paginada com filtros)
+GET {{base}}/auth/attempts?email=jefferson.junior@riogrande.ifrs.edu.br&page=1&pageSize=10
+
+### ============================================================================
+### CENÁRIOS DE SEGURANÇA, REJEIÇÃO E VALIDAÇÃO ZOD (Para demonstração no vídeo)
+### ============================================================================
+
+### Reuso de código 2FA (rode logo após o passo 4) -> 401 (já consumido pelo GETDEL)
+POST {{base}}/auth/2fa/verify
+Content-Type: application/json
+
+{
+  "challengeId": "{{challengeId}}",
+  "code": "COLE_O_CODIGO_2FA_AQUI"
+}
+
+### Prevenção de User Enumeration: senha errada -> 401
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "jefferson.junior@riogrande.ifrs.edu.br",
+  "password": "SenhaErrada999"
+}
+
+### Prevenção de User Enumeration: e-mail inexistente -> mesma mensagem 401
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "naoexiste@riogrande.ifrs.edu.br",
+  "password": "Password123"
+}
+
+### Acesso ao /me sem token -> 401
+GET {{base}}/me
+
+### Zod (Formato): código 2FA com letras -> 400 (nem chega no caso de uso)
+POST {{base}}/auth/2fa/verify
+Content-Type: application/json
+
+{
+  "challengeId": "11111111-1111-4111-8111-111111111111",
+  "code": "12ab56"
+}
+
+### Zod (Formato): e-mail inválido no login -> 400
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "jefferson-sem-arroba",
+  "password": "Password123"
+}
+
+### Zod (Formato): cadastro com senha curta (< 8 chars) -> 400
 POST {{base}}/users
 Content-Type: application/json
 
-{ "name": "Ana", "email": "ana@ifrs.edu.br" }
+{
+  "name": "Ana",
+  "email": "ana@ifrs.edu.br",
+  "password": "123"
+}
 
-### Erro: e-mail inválido (400)
+### Zod deixa passar, DOMÍNIO barra: nome com 1 letra -> 400 InvalidUserDataError
 POST {{base}}/users
 Content-Type: application/json
 
-{ "name": "Bruno", "email": "bruno-sem-arroba" }
+{
+  "name": "A",
+  "email": "a@ifrs.edu.br",
+  "password": "Password123"
+}
 
-### Erro: usuário inexistente (404)
-POST {{base}}/users/verify
-Content-Type: application/json
-
-{ "email": "ninguem@ifrs.edu.br", "code": "123456" }
-
-### --- Aula 09: erros de FORMATO, barrados pelo Zod no adaptador HTTP ---
-
-### Zod: corpo vazio -> 400 com a lista de campos
-POST {{base}}/users
-Content-Type: application/json
-
-{}
-
-### Zod: tipos errados -> 400 apontando "name" e "email"
-POST {{base}}/users
-Content-Type: application/json
-
-{ "name": 42, "email": "bruno-sem-arroba" }
-
-### Zod: código com formato errado -> 400 (nem chega no caso de uso)
-POST {{base}}/users/verify
-Content-Type: application/json
-
-{ "email": "ana@ifrs.edu.br", "code": "12ab" }
-
-### Zod deixa passar, DOMÍNIO barra: nome com 1 letra -> 400 do InvalidUserDataError
-POST {{base}}/users
-Content-Type: application/json
-
-{ "name": "A", "email": "a@ifrs.edu.br" }
-
-### Campo extra é descartado pelo Zod: o usuário continua verified: false
-POST {{base}}/users
-Content-Type: application/json
-
-{ "name": "Carla", "email": "carla@ifrs.edu.br", "verified": true }
-
-### --- Aula 09: CQRS — queries com filtro e paginação (query string validada pelo Zod) ---
-
-### Todos (página 1, 10 por página, ordem alfabética)
-GET {{base}}/users
-
-### Só os verificados
-GET {{base}}/users?verified=true
-
-### Não verificados, 1 por página, página 2
-GET {{base}}/users?verified=false&pageSize=1&page=2
-
-### Zod: query inválida -> 400 com os três campos
-GET {{base}}/users?verified=talvez&page=0&pageSize=999
+### Zod (Query string): pageSize acima do limite (50) -> 400
+GET {{base}}/auth/attempts?page=1&pageSize=999

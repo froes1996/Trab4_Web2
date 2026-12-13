@@ -14,8 +14,14 @@ const fixedCode = { generate: () => '123456' };
 
 class SpyEmailSender implements EmailSender {
   sent: { email: string; code: string }[] = [];
+  loginCodes: { email: string; code: string }[] = [];
+
   async sendVerificationCode(to: { email: string }, code: string): Promise<void> {
     this.sent.push({ email: to.email, code });
+  }
+
+  async sendLoginCode(to: { email: string }, code: string): Promise<void> {
+    this.loginCodes.push({ email: to.email, code });
   }
 }
 
