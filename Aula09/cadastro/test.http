@@ -1,9 +1,5 @@
 @base = http://localhost:3009
 
-# Cole aqui os valores retornados durante o teste ao vivo:
-@challengeId = COLE_O_CHALLENGE_ID_AQUI
-@token = COLE_O_TOKEN_AQUI
-
 ### ============================================================================
 ### FLUXO COMPLETO DO TRABALHO IV (Cadastro -> Verificação -> Login 2FA -> /me)
 ### ============================================================================
@@ -24,10 +20,11 @@ Content-Type: application/json
 
 {
   "email": "jefferson.junior@riogrande.ifrs.edu.br",
-  "code": "COLE_O_CODIGO_VERIFICACAO_AQUI"
+  "code": "712938"
 }
 
 ### 3. Login Etapa 1 — valida senha e grava desafio 2FA no Redis (TTL 60s)
+# @name loginStep1
 POST {{base}}/auth/login
 Content-Type: application/json
 
@@ -37,92 +34,31 @@ Content-Type: application/json
 }
 
 ### 4. Login Etapa 2 — consome desafio atomicamente (GETDEL) e cria sessão (TTL 30m)
+# @name verify2fa
 POST {{base}}/auth/2fa/verify
 Content-Type: application/json
 
 {
-  "challengeId": "{{challengeId}}",
-  "code": "COLE_O_CODIGO_2FA_AQUI"
+  "challengeId": "{{loginStep1.response.body.challengeId}}",
+  "code": "156560"
 }
 
 ### 5. Rota protegida GET /me (Query lendo a sessão no Redis)
 GET {{base}}/me
-Authorization: Bearer {{token}}
+Authorization: Bearer {{verify2fa.response.body.token}}
 
 ### 6. Histórico de tentativas CQRS (Query paginada com filtros)
 GET {{base}}/auth/attempts?email=jefferson.junior@riogrande.ifrs.edu.br&page=1&pageSize=10
 
 ### ============================================================================
-### CENÁRIOS DE SEGURANÇA, REJEIÇÃO E VALIDAÇÃO ZOD (Para demonstração no vídeo)
+### CENÁRIOS DE SEGURANÇA, REJEIÇÃO E VALIDAÇÃO ZOD
 ### ============================================================================
 
-### Reuso de código 2FA (rode logo após o passo 4) -> 401 (já consumido pelo GETDEL)
+### Reuso de código 2FA (rode logo após o passo 4) -> 401
 POST {{base}}/auth/2fa/verify
 Content-Type: application/json
 
 {
-  "challengeId": "{{challengeId}}",
-  "code": "COLE_O_CODIGO_2FA_AQUI"
+  "challengeId": "{{loginStep1.response.body.challengeId}}",
+  "code": "524643"
 }
-
-### Prevenção de User Enumeration: senha errada -> 401
-POST {{base}}/auth/login
-Content-Type: application/json
-
-{
-  "email": "jefferson.junior@riogrande.ifrs.edu.br",
-  "password": "SenhaErrada999"
-}
-
-### Prevenção de User Enumeration: e-mail inexistente -> mesma mensagem 401
-POST {{base}}/auth/login
-Content-Type: application/json
-
-{
-  "email": "naoexiste@riogrande.ifrs.edu.br",
-  "password": "Password123"
-}
-
-### Acesso ao /me sem token -> 401
-GET {{base}}/me
-
-### Zod (Formato): código 2FA com letras -> 400 (nem chega no caso de uso)
-POST {{base}}/auth/2fa/verify
-Content-Type: application/json
-
-{
-  "challengeId": "11111111-1111-4111-8111-111111111111",
-  "code": "12ab56"
-}
-
-### Zod (Formato): e-mail inválido no login -> 400
-POST {{base}}/auth/login
-Content-Type: application/json
-
-{
-  "email": "jefferson-sem-arroba",
-  "password": "Password123"
-}
-
-### Zod (Formato): cadastro com senha curta (< 8 chars) -> 400
-POST {{base}}/users
-Content-Type: application/json
-
-{
-  "name": "Ana",
-  "email": "ana@ifrs.edu.br",
-  "password": "123"
-}
-
-### Zod deixa passar, DOMÍNIO barra: nome com 1 letra -> 400 InvalidUserDataError
-POST {{base}}/users
-Content-Type: application/json
-
-{
-  "name": "A",
-  "email": "a@ifrs.edu.br",
-  "password": "Password123"
-}
-
-### Zod (Query string): pageSize acima do limite (50) -> 400
-GET {{base}}/auth/attempts?page=1&pageSize=999
